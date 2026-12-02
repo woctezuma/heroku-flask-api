@@ -1,10 +1,12 @@
+from typing import Any, Dict, List, Optional, Tuple, Union
+
 from app_utils.id_utils import id_to_app, id_to_similar_apps
 from utils.url_utils import fill_in_link_url
 
 
 def prepare_data_for_rendering(
-    id, num_matches=-1, link_to_steam_store=False, mirror_x=False, flip_y=False
-):
+    id: Union[int, str], num_matches: Union[int, str] = -1, link_to_steam_store: bool = False, mirror_x: bool = False, flip_y: bool = False
+) -> Tuple[Optional[Dict[str, Any]], Optional[List[Dict[str, Any]]]]:
     try:
         query_app = id_to_app(id)
     except ValueError:

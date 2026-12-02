@@ -1,11 +1,16 @@
+from typing import List, Union
+
+import numpy as np
+import numpy.typing as npt
+
 from utils.disk_utils import get_json_ext, get_npy_ext, load_from_disk
 
 
-def get_data_folder():
+def get_data_folder() -> str:
     return "data/"
 
 
-def load_app_ids(from_json=False):
+def load_app_ids(from_json: bool = False) -> List[int]:
     if from_json:
         file_ext = get_json_ext()
     else:
@@ -14,12 +19,12 @@ def load_app_ids(from_json=False):
     return [int(app_id) for app_id in load_from_disk(fname)]
 
 
-def load_app_names():
+def load_app_names() -> List[str]:
     fname = get_data_folder() + "app_names" + get_json_ext()
     return load_from_disk(fname)
 
 
-def get_suffixe(mirror_x=False, flip_y=False, separator="."):
+def get_suffixe(mirror_x: bool = False, flip_y: bool = False, separator: str = ".") -> str:
     suffixe = ""
     if mirror_x:
         suffixe += "x"
@@ -30,7 +35,7 @@ def get_suffixe(mirror_x=False, flip_y=False, separator="."):
     return suffixe
 
 
-def load_app_matches(mirror_x=False, flip_y=False):
+def load_app_matches(mirror_x: bool = False, flip_y: bool = False) -> npt.NDArray[np.int64]:
     suffixe = get_suffixe(mirror_x=mirror_x, flip_y=flip_y)
     fname = get_data_folder() + "matches_faiss" + suffixe + get_npy_ext()
     return load_from_disk(fname)

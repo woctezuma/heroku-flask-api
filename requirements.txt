@@ -1,5 +1,8 @@
-Flask
-Flask-Limiter
-flask-cors
-gunicorn
-numpy
+Flask==3.0.3
+Flask-Limiter==3.8.0
+flask-cors==4.0.1
+Flask-Caching==2.3.0
+flasgger==0.9.7.1
+gunicorn==22.0.0
+numpy==1.26.4
+pytest==8.2.2

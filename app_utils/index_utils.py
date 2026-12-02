@@ -1,3 +1,5 @@
+from typing import Any, Dict, List, Optional, Union
+
 from utils.file_utils import load_app_ids, load_app_names, load_app_matches
 from utils.url_utils import (
     get_steam_store_url,
@@ -7,17 +9,17 @@ from utils.url_utils import (
 )
 
 
-def index_to_id(index):
+def index_to_id(index: Union[int, str]) -> int:
     app_ids = load_app_ids()
     return app_ids[int(index)]
 
 
-def index_to_name(index):
+def index_to_name(index: Union[int, str]) -> str:
     app_names = load_app_names()
     return app_names[int(index)]
 
 
-def index_to_app(index):
+def index_to_app(index: Union[int, str]) -> Dict[str, Any]:
     id = index_to_id(index)
 
     return {
@@ -31,7 +33,7 @@ def index_to_app(index):
     }
 
 
-def index_to_matches(index, num_matches=None, mirror_x=False, flip_y=False):
+def index_to_matches(index: Union[int, str], num_matches: Optional[Union[int, str]] = None, mirror_x: bool = False, flip_y: bool = False) -> List[int]:
     if num_matches is None:
         num_matches = -1
     app_matches = load_app_matches(mirror_x=mirror_x, flip_y=flip_y)
@@ -42,7 +44,7 @@ def index_to_matches(index, num_matches=None, mirror_x=False, flip_y=False):
     return [int(i) for i in matches]
 
 
-def index_to_similar_apps(index, num_matches=None, mirror_x=False, flip_y=False):
+def index_to_similar_apps(index: Union[int, str], num_matches: Optional[Union[int, str]] = None, mirror_x: bool = False, flip_y: bool = False) -> List[Dict[str, Any]]:
     if num_matches is None:
         num_matches = -1
     indices = index_to_matches(index, mirror_x=mirror_x, flip_y=flip_y)

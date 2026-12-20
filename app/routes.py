@@ -1,7 +1,8 @@
 from typing import Optional, Union
 
-from flask import jsonify, request, render_template, Response
+from flask import jsonify, request, render_template, Response, abort
 from flask import send_from_directory
+from werkzeug.exceptions import BadRequest, NotFound
 
 from app import app, cache
 from app.default_values import (
@@ -12,6 +13,7 @@ from app.default_values import (
     get_default_num_matches_to_display,
     get_default_width,
     get_default_height,
+    get_max_num_matches,
 )
 from app.random_values import get_random_id
 from app_utils.id_utils import id_to_index, id_to_name, id_to_app, id_to_similar_apps
@@ -29,6 +31,11 @@ from app_utils.name_utils import (
     name_to_similar_apps,
 )
 from app_utils.render_utils import prepare_data_for_rendering
+from utils.file_utils import load_app_ids
+
+
+TRUE_VALUES = {"1", "true", "yes", "on"}
+FALSE_VALUES = {"0", "false", "no", "off", ""}
 
 
 def validate_id(id: str) -> bool:
@@ -41,18 +48,41 @@ def validate_id(id: str) -> bool:
 
 def validate_index(index: str) -> bool:
     try:
-        int(index)
-        return True
+        return 0 <= int(index) < len(load_app_ids())
     except (ValueError, TypeError):
         return False
 
 
 def validate_num_matches(num_matches: str) -> bool:
     try:
-        int(num_matches)
-        return True
+        value = int(num_matches)
+        return value == -1 or 0 <= value <= get_max_num_matches()
     except (ValueError, TypeError):
         return False
+
+
+def parse_bool(value: Optional[Union[str, bool]], name: str) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+
+    normalized = value.strip().lower()
+    if normalized in TRUE_VALUES:
+        return True
+    if normalized in FALSE_VALUES:
+        return False
+    abort(400, description=f"Invalid {name}: expected true/false, 1/0, yes/no, or on/off")
+
+
+@app.errorhandler(400)
+def handle_bad_request(error: BadRequest) -> tuple[Response, int]:
+    return jsonify({"error": error.description}), 400
+
+
+@app.errorhandler(404)
+def handle_not_found(error: NotFound) -> tuple[Response, int]:
+    return jsonify({"error": error.description}), 404
 
 
 @app.route("/")
@@ -75,7 +105,7 @@ def static_from_root() -> Response:
 def get_index() -> Response:
     index = request.args.get("index", get_default_index())
     if not validate_index(index):
-        return jsonify({"error": "Invalid index: must be an integer"}), 400
+        return jsonify({"error": "Invalid index: must be an integer within range"}), 400
     return jsonify(index)
 
 
@@ -84,7 +114,7 @@ def get_index() -> Response:
 def get_id() -> Response:
     index = request.args.get("index", get_default_index())
     if not validate_index(index):
-        return jsonify({"error": "Invalid index: must be an integer"}), 400
+        return jsonify({"error": "Invalid index: must be an integer within range"}), 400
     id = index_to_id(index)
     return jsonify(id)
 
@@ -94,7 +124,7 @@ def get_id() -> Response:
 def get_name() -> Response:
     index = request.args.get("index", get_default_index())
     if not validate_index(index):
-        return jsonify({"error": "Invalid index: must be an integer"}), 400
+        return jsonify({"error": "Invalid index: must be an integer within range"}), 400
     name = index_to_name(index)
     return jsonify(name)
 
@@ -104,7 +134,7 @@ def get_name() -> Response:
 def get_app() -> Response:
     index = request.args.get("index", get_default_index())
     if not validate_index(index):
-        return jsonify({"error": "Invalid index: must be an integer"}), 400
+        return jsonify({"error": "Invalid index: must be an integer within range"}), 400
     app = index_to_app(index)
     return jsonify(app)
 
@@ -115,9 +145,9 @@ def get_matches() -> Response:
     index = request.args.get("index", get_default_index())
     num_matches = request.args.get("n", get_default_num_matches())
     if not validate_index(index):
-        return jsonify({"error": "Invalid index: must be an integer"}), 400
+        return jsonify({"error": "Invalid index: must be an integer within range"}), 400
     if not validate_num_matches(num_matches):
-        return jsonify({"error": "Invalid num_matches: must be an integer"}), 400
+        return jsonify({"error": f"Invalid num_matches: must be -1 or an integer between 0 and {get_max_num_matches()}"}), 400
     matches = index_to_matches(index, num_matches)
     return jsonify(matches)
 
@@ -127,14 +157,14 @@ def get_matches() -> Response:
 def get_similar_apps() -> Response:
     index = request.args.get("index", get_default_index())
     num_matches = request.args.get("n", get_default_num_matches())
-    mirror_x = request.args.get("mirror", False)
-    flip_y = request.args.get("flip", False)
+    mirror_x = parse_bool(request.args.get("mirror"), "mirror")
+    flip_y = parse_bool(request.args.get("flip"), "flip")
     if not validate_index(index):
-        return jsonify({"error": "Invalid index: must be an integer"}), 400
+        return jsonify({"error": "Invalid index: must be an integer within range"}), 400
     if not validate_num_matches(num_matches):
-        return jsonify({"error": "Invalid num_matches: must be an integer"}), 400
+        return jsonify({"error": f"Invalid num_matches: must be -1 or an integer between 0 and {get_max_num_matches()}"}), 400
     similar_apps = index_to_similar_apps(
-        index, num_matches, mirror_x=bool(mirror_x), flip_y=bool(flip_y)
+        index, num_matches, mirror_x=mirror_x, flip_y=flip_y
     )
     return jsonify(similar_apps)
 
@@ -145,7 +175,10 @@ def get_index_from_id() -> Response:
     id = request.args.get("id", get_default_id())
     if not validate_id(id):
         return jsonify({"error": "Invalid id: must be an integer"}), 400
-    index = id_to_index(id)
+    try:
+        index = id_to_index(id)
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(index)
 
 
@@ -155,7 +188,10 @@ def get_name_from_id() -> Response:
     id = request.args.get("id", get_default_id())
     if not validate_id(id):
         return jsonify({"error": "Invalid id: must be an integer"}), 400
-    name = id_to_name(id)
+    try:
+        name = id_to_name(id)
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(name)
 
 
@@ -165,7 +201,10 @@ def get_app_from_id() -> Response:
     id = request.args.get("id", get_default_id())
     if not validate_id(id):
         return jsonify({"error": "Invalid id: must be an integer"}), 400
-    app = id_to_app(id)
+    try:
+        app = id_to_app(id)
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(app)
 
 
@@ -174,15 +213,18 @@ def get_app_from_id() -> Response:
 def get_similar_apps_from_id() -> Response:
     id = request.args.get("id", get_default_id())
     num_matches = request.args.get("n", get_default_num_matches())
-    mirror_x = request.args.get("mirror", False)
-    flip_y = request.args.get("flip", False)
     if not validate_id(id):
         return jsonify({"error": "Invalid id: must be an integer"}), 400
     if not validate_num_matches(num_matches):
-        return jsonify({"error": "Invalid num_matches: must be an integer"}), 400
-    similar_apps = id_to_similar_apps(
-        id, num_matches, mirror_x=bool(mirror_x), flip_y=bool(flip_y)
-    )
+        return jsonify({"error": f"Invalid num_matches: must be -1 or an integer between 0 and {get_max_num_matches()}"}), 400
+    mirror_x = parse_bool(request.args.get("mirror"), "mirror")
+    flip_y = parse_bool(request.args.get("flip"), "flip")
+    try:
+        similar_apps = id_to_similar_apps(
+            id, num_matches, mirror_x=mirror_x, flip_y=flip_y
+        )
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(similar_apps)
 
 
@@ -190,7 +232,10 @@ def get_similar_apps_from_id() -> Response:
 @cache.cached(query_string=True)
 def get_index_from_name() -> Response:
     name = request.args.get("name", get_default_name())
-    index = name_to_index(name)
+    try:
+        index = name_to_index(name)
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(index)
 
 
@@ -198,7 +243,10 @@ def get_index_from_name() -> Response:
 @cache.cached(query_string=True)
 def get_id_from_name() -> Response:
     name = request.args.get("name", get_default_name())
-    id = name_to_id(name)
+    try:
+        id = name_to_id(name)
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(id)
 
 
@@ -206,7 +254,10 @@ def get_id_from_name() -> Response:
 @cache.cached(query_string=True)
 def get_app_from_name() -> Response:
     name = request.args.get("name", get_default_name())
-    app = name_to_app(name)
+    try:
+        app = name_to_app(name)
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(app)
 
 
@@ -215,13 +266,16 @@ def get_app_from_name() -> Response:
 def get_similar_apps_from_name() -> Response:
     name = request.args.get("name", get_default_name())
     num_matches = request.args.get("n", get_default_num_matches())
-    mirror_x = request.args.get("mirror", False)
-    flip_y = request.args.get("flip", False)
     if not validate_num_matches(num_matches):
-        return jsonify({"error": "Invalid num_matches: must be an integer"}), 400
-    similar_apps = name_to_similar_apps(
-        name, num_matches, mirror_x=bool(mirror_x), flip_y=bool(flip_y)
-    )
+        return jsonify({"error": f"Invalid num_matches: must be -1 or an integer between 0 and {get_max_num_matches()}"}), 400
+    mirror_x = parse_bool(request.args.get("mirror"), "mirror")
+    flip_y = parse_bool(request.args.get("flip"), "flip")
+    try:
+        similar_apps = name_to_similar_apps(
+            name, num_matches, mirror_x=mirror_x, flip_y=flip_y
+        )
+    except ValueError:
+        abort(404, description="App not found")
     return jsonify(similar_apps)
 
 
@@ -237,9 +291,11 @@ def render(
     flip_y: Optional[Union[str, bool]] = None,
 ) -> str:
     if mirror_x is None:
-        mirror_x = request.args.get("mirror", False)
+        mirror_x = request.args.get("mirror")
     if flip_y is None:
-        flip_y = request.args.get("flip", False)
+        flip_y = request.args.get("flip")
+    mirror_x = parse_bool(mirror_x, "mirror")
+    flip_y = parse_bool(flip_y, "flip")
 
     if id is None:
         id = get_random_id()
@@ -249,15 +305,18 @@ def render(
     if num_matches is None:
         num_matches = get_default_num_matches_to_display()
     elif not validate_num_matches(num_matches):
-        return jsonify({"error": "Invalid num_matches: must be an integer"}), 400
+        return jsonify({"error": f"Invalid num_matches: must be -1 or an integer between 0 and {get_max_num_matches()}"}), 400
 
-    query_app, similar_apps = prepare_data_for_rendering(
-        id,
-        num_matches=num_matches,
-        link_to_steam_store=link_to_steam_store,
-        mirror_x=mirror_x,
-        flip_y=flip_y,
-    )
+    try:
+        query_app, similar_apps = prepare_data_for_rendering(
+            id,
+            num_matches=num_matches,
+            link_to_steam_store=link_to_steam_store,
+            mirror_x=mirror_x,
+            flip_y=flip_y,
+        )
+    except ValueError:
+        abort(404, description="App not found")
 
     return render_template(
         "output.html",
@@ -322,10 +381,6 @@ def store(
     mirror_x: Optional[Union[str, bool]] = None,
     flip_y: Optional[Union[str, bool]] = None,
 ) -> Union[str, tuple]:
-    if mirror_x is None:
-        mirror_x = request.args.get("mirror", False)
-    if flip_y is None:
-        flip_y = request.args.get("flip", False)
     return render(
         id=id,
         num_matches=num_matches,
@@ -339,7 +394,7 @@ def store(
 @app.route("/store_x/")
 @app.route("/store_x/<id>/")
 @app.route("/store_x/<id>/<num_matches>")
-def store_x(id: Optional[str] = None, num_matches: Optional[str] = None, link_to_steam_store: bool = False, verbose: bool = True) -> Union[str, tuple]:
+def store_x(id: Optional[str] = None, num_matches: Optional[str] = None, link_to_steam_store: bool = True, verbose: bool = True) -> Union[str, tuple]:
     return store(
         id=id,
         num_matches=num_matches,
@@ -353,7 +408,7 @@ def store_x(id: Optional[str] = None, num_matches: Optional[str] = None, link_to
 @app.route("/store_y/")
 @app.route("/store_y/<id>/")
 @app.route("/store_y/<id>/<num_matches>")
-def store_y(id: Optional[str] = None, num_matches: Optional[str] = None, link_to_steam_store: bool = False, verbose: bool = True) -> Union[str, tuple]:
+def store_y(id: Optional[str] = None, num_matches: Optional[str] = None, link_to_steam_store: bool = True, verbose: bool = True) -> Union[str, tuple]:
     return store(
         id=id,
         num_matches=num_matches,
@@ -367,7 +422,7 @@ def store_y(id: Optional[str] = None, num_matches: Optional[str] = None, link_to
 @app.route("/store_xy/")
 @app.route("/store_xy/<id>/")
 @app.route("/store_xy/<id>/<num_matches>")
-def store_xy(id: Optional[str] = None, num_matches: Optional[str] = None, link_to_steam_store: bool = False, verbose: bool = True) -> Union[str, tuple]:
+def store_xy(id: Optional[str] = None, num_matches: Optional[str] = None, link_to_steam_store: bool = True, verbose: bool = True) -> Union[str, tuple]:
     return store(
         id=id,
         num_matches=num_matches,

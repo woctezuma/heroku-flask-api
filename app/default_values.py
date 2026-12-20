@@ -18,6 +18,10 @@ def get_default_num_matches_to_display() -> str:
     return "11"
 
 
+def get_max_num_matches() -> int:
+    return 100
+
+
 def get_default_width() -> int:
     return 300
 

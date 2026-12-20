@@ -13,6 +13,11 @@ To run locally:
 python run.py
 ```
 
+Debug mode is disabled by default. To enable it:
+```bash
+FLASK_DEBUG=1 python run.py
+```
+
 To deploy:
 ```bash
 heroku login
@@ -39,6 +44,8 @@ Or you can try your luck with a random game. **Caveat: some Steam games can be o
 To tweak the number of matches, for instance to 5 instead of the default (11):
 `render/1091500/5`
 
+The API accepts `n=-1` for all matches or an integer from `0` to `100`.
+
 ### Direct links to the Steam store
 
 To have direct links to the Steam store:
@@ -59,6 +66,9 @@ To flip the query image:
 
 To mirror and flip the query image:
 `render_xy/` or `render/?mirror=1&flip=1`
+
+Boolean query parameters accept `1`/`0`, `true`/`false`, `yes`/`no`, and `on`/`off`.
+Malformed parameters return a `400` response, while unknown app IDs and names return `404`.
 
 ## References
 

@@ -1,5 +1,7 @@
 import pytest
 from app import app
+from app.default_values import get_max_num_matches
+from utils.file_utils import load_app_matches
 
 
 @pytest.fixture
@@ -160,3 +162,91 @@ def test_store_route(client):
 def test_apidocs_route(client):
     response = client.get("/apidocs/")
     assert response.status_code == 200
+
+
+def test_boolean_query_parameters(client):
+    url = "/similar_apps_from_id?id=1091500&n=3"
+    baseline = client.get(url).get_json()
+
+    for value in ("false", "0", "no", "off", ""):
+        response = client.get(f"{url}&mirror={value}&flip={value}")
+        assert response.status_code == 200
+        assert response.get_json() == baseline
+
+    expected = client.get(f"{url}&mirror=1&flip=0").get_json()
+    for value in ("true", "1", "yes", "on"):
+        response = client.get(f"{url}&mirror={value}&flip=0")
+        assert response.status_code == 200
+        assert response.get_json() == expected
+
+
+def test_render_boolean_query_parameters(client):
+    default = client.get("/render/1091500/5")
+    disabled = client.get("/render/1091500/5?mirror=false&flip=0")
+
+    assert default.status_code == 200
+    assert disabled.status_code == 200
+    assert disabled.data == default.data
+
+
+def test_invalid_boolean_query_parameter(client):
+    urls = [
+        "/similar_apps?index=14586&n=3&mirror=invalid",
+        "/render/1091500/5?flip=invalid",
+    ]
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 400
+        assert "error" in response.get_json()
+
+
+def test_store_variants_link_to_steam_store(client):
+    for endpoint in ("store_x", "store_y", "store_xy"):
+        response = client.get(f"/{endpoint}/1091500/1")
+        assert response.status_code == 200
+        assert b'href="https://store.steampowered.com/app/' in response.data
+
+
+def test_index_route_rejects_out_of_range(client):
+    for index in (-1, 999999999):
+        response = client.get(f"/index?index={index}")
+        assert response.status_code == 400
+        assert "error" in response.get_json()
+
+
+def test_num_matches_route_enforces_limits(client):
+    for num_matches in (-2, get_max_num_matches() + 1):
+        response = client.get(f"/matches?index=14586&n={num_matches}")
+        assert response.status_code == 400
+        assert "error" in response.get_json()
+
+    response = client.get("/matches?index=14586&n=0")
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+    response = client.get(f"/matches?index=14586&n={get_max_num_matches()}")
+    assert response.status_code == 200
+    assert len(response.get_json()) == get_max_num_matches()
+
+    response = client.get("/matches?index=14586&n=-1")
+    assert response.status_code == 200
+    assert len(response.get_json()) == load_app_matches().shape[1]
+
+
+def test_unknown_app_returns_404(client):
+    urls = [
+        "/index_from_id?id=999999999",
+        "/name_from_id?id=999999999",
+        "/app_from_id?id=999999999",
+        "/similar_apps_from_id?id=999999999&n=3",
+        "/index_from_name?name=__missing__",
+        "/id_from_name?name=__missing__",
+        "/app_from_name?name=__missing__",
+        "/similar_apps_from_name?name=__missing__&n=3",
+        "/render/999999999/5",
+        "/store/999999999/5",
+    ]
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 404
+        assert response.get_json() == {"error": "App not found"}
